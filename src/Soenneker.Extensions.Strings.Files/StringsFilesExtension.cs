@@ -49,7 +49,7 @@ public static class StringsFilesExtension
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static string AppendCore(string? value, ReadOnlySpan<char> timestamp)
     {
-        if (value == null)
+        if (string.IsNullOrEmpty(value))
             return timestamp.ToString();
 
         var sb = new PooledStringBuilder(value.Length + timestamp.Length + 1);
@@ -91,8 +91,7 @@ public static class StringsFilesExtension
                     sb.Append('-');
             }
 
-            for (var i = 0; i < written; i++)
-                sb.Append(timestamp[i]);
+            sb.Append(timestamp[..written]);
 
             sb.Append('-');
             sb.Append(Guid.NewGuid());
