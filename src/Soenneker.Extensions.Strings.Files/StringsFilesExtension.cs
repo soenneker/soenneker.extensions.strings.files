@@ -13,6 +13,8 @@ namespace Soenneker.Extensions.Strings.Files;
 /// </summary>
 public static class StringsFilesExtension
 {
+    private const string _timestampFormat = "yyyy-MM-dd--HH-mm-ss";
+
     /// <summary>
     /// Removes whitespace, appends datetime in file format
     /// </summary>
@@ -24,9 +26,7 @@ public static class StringsFilesExtension
         timeZoneInfo ??= Tz.Eastern;
 
         System.DateTime converted = utcNow.Value.ToTz(timeZoneInfo);
-        Span<char> timestamp = stackalloc char[19];
-        converted.TryFormat(timestamp, out int written, "yyyy-MM-dd--HH-mm-ss", CultureInfo.InvariantCulture);
-        return AppendCore(value, timestamp[..written]);
+        return AppendCore(value, converted);
     }
 
     /// <summary>
@@ -40,26 +40,25 @@ public static class StringsFilesExtension
         timeZoneInfo ??= Tz.Eastern;
 
         DateTimeOffset converted = TimeZoneInfo.ConvertTime(utcNow.Value, timeZoneInfo);
-        Span<char> timestamp = stackalloc char[19];
-        converted.TryFormat(timestamp, out int written, "yyyy-MM-dd--HH-mm-ss", CultureInfo.InvariantCulture);
-        return AppendCore(value, timestamp[..written]);
+        return AppendCore(value, converted.DateTime);
     }
 
     [Pure]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string AppendCore(string? value, ReadOnlySpan<char> timestamp)
+    private static string AppendCore(string? value, System.DateTime timestamp)
     {
         if (string.IsNullOrEmpty(value))
-            return timestamp.ToString();
+            return timestamp.ToString(_timestampFormat, CultureInfo.InvariantCulture);
 
-        var sb = new PooledStringBuilder(value.Length + timestamp.Length + 1);
+        Span<char> initial = stackalloc char[256];
+        var sb = new PooledStringBuilder(initial);
         try
         {
             AppendSafeFileNameText(value, ref sb);
             if (sb.Length > 0)
                 sb.Append('-');
 
-            sb.Append(timestamp);
+            timestamp.TryFormat(sb.AppendSpan(_timestampFormat.Length), out _, _timestampFormat, CultureInfo.InvariantCulture);
             return sb.ToString();
         }
         finally
@@ -77,11 +76,9 @@ public static class StringsFilesExtension
     {
         timeZoneInfo ??= Tz.Eastern;
         System.DateTime converted = System.DateTime.UtcNow.ToTz(timeZoneInfo);
-        Span<char> timestamp = stackalloc char[19];
-        converted.TryFormat(timestamp, out int written, "yyyy-MM-dd--HH-mm-ss", CultureInfo.InvariantCulture);
 
-        int capacity = (value?.Length ?? 0) + written + (extension?.Length ?? 0) + 39;
-        var sb = new PooledStringBuilder(capacity);
+        Span<char> initial = stackalloc char[256];
+        var sb = new PooledStringBuilder(initial);
         try
         {
             if (value is not null)
@@ -91,7 +88,7 @@ public static class StringsFilesExtension
                     sb.Append('-');
             }
 
-            sb.Append(timestamp[..written]);
+            converted.TryFormat(sb.AppendSpan(_timestampFormat.Length), out _, _timestampFormat, CultureInfo.InvariantCulture);
 
             sb.Append('-');
             sb.Append(Guid.NewGuid());
@@ -112,7 +109,7 @@ public static class StringsFilesExtension
         }
     }
 
-    private static void AppendSafeFileNameText(ReadOnlySpan<char> value, ref PooledStringBuilder builder)
+    private static void AppendSafeFileNameText(scoped ReadOnlySpan<char> value, ref PooledStringBuilder builder)
     {
         var segmentStart = 0;
 
