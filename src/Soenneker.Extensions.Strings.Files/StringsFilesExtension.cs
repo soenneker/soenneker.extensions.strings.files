@@ -52,13 +52,24 @@ public static class StringsFilesExtension
     private static string AppendCore(string? value, System.DateTime timestamp)
     {
         if (string.IsNullOrEmpty(value))
-            return timestamp.ToString(_timestampFormat, CultureInfo.InvariantCulture);
+            return string.Create(_timestampFormat.Length, timestamp, static (span, date) => WriteTimestamp(span, date));
+
+        int first = value.AsSpan().IndexOfAnyExcept(_safeAscii);
+        if (first < 0)
+        {
+            return string.Create(value.Length + 1 + _timestampFormat.Length, (value, timestamp), static (span, state) =>
+            {
+                state.value.AsSpan().CopyTo(span);
+                span[state.value.Length] = '-';
+                WriteTimestamp(span[(state.value.Length + 1)..], state.timestamp);
+            });
+        }
 
         Span<char> initial = stackalloc char[256];
         var sb = new PooledStringBuilder(initial);
         try
         {
-            AppendSafeFileNameText(value, ref sb);
+            AppendFilteredText(value, first, ref sb);
             if (sb.Length > 0)
                 sb.Append('-');
 
@@ -123,27 +134,50 @@ public static class StringsFilesExtension
 
     private static void AppendSafeFileNameText(scoped ReadOnlySpan<char> value, ref PooledStringBuilder builder)
     {
-        if (!value.ContainsAnyExcept(_safeAscii))
+        int first = value.IndexOfAnyExcept(_safeAscii);
+        if (first < 0)
         {
             builder.Append(value);
             return;
         }
 
-        var segmentStart = 0;
+        AppendFilteredText(value, first, ref builder);
+    }
 
-        for (var i = 0; i < value.Length; i++)
+    private static void AppendFilteredText(scoped ReadOnlySpan<char> value, int first, ref PooledStringBuilder builder)
+    {
+        // A non-ASCII character can still be legal. Copy the entire valid prefix at once.
+        while (first < value.Length && !char.IsWhiteSpace(value[first]) && !IsInvalidFileNameChar(value[first]))
+            first++;
+
+        if (first > 0)
+            builder.Append(value[..first]);
+
+        if (value.Length - first >= 16 && value[first] == value[first + 1])
         {
-            if (!char.IsWhiteSpace(value[i]) && !IsInvalidFileNameChar(value[i]))
-                continue;
+            int next = value[first..].IndexOfAnyExcept(value[first]);
+            if (next < 0)
+                return;
 
-            if (i > segmentStart)
-                builder.Append(value[segmentStart..i]);
-
-            segmentStart = i + 1;
+            first += next;
         }
 
-        if (segmentStart < value.Length)
-            builder.Append(value[segmentStart..]);
+        // Bound speculative capacity when most of a large input is discarded.
+        value = value[first..];
+        while (!value.IsEmpty)
+        {
+            int length = Math.Min(value.Length, 4096);
+            Span<char> target = builder.AppendSpan(length);
+            int written = 0;
+            foreach (char c in value[..length])
+            {
+                if (!char.IsWhiteSpace(c) && !IsInvalidFileNameChar(c))
+                    target[written++] = c;
+            }
+
+            builder.Shrink(length - written);
+            value = value[length..];
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
