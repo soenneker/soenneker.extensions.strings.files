@@ -2,6 +2,7 @@
 using Soenneker.Utils.PooledStringBuilders;
 using Soenneker.Utils.TimeZones;
 using System;
+using System.Buffers;
 using System.Diagnostics.Contracts;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -13,6 +14,9 @@ namespace Soenneker.Extensions.Strings.Files;
 /// </summary>
 public static class StringsFilesExtension
 {
+    private static readonly SearchValues<char> _safeAscii = SearchValues.Create(
+        "!#$%&'()+,-.0123456789;=@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{}~");
+
     private const string _timestampFormat = "yyyy-MM-dd--HH-mm-ss";
 
     /// <summary>
@@ -58,7 +62,7 @@ public static class StringsFilesExtension
             if (sb.Length > 0)
                 sb.Append('-');
 
-            timestamp.TryFormat(sb.AppendSpan(_timestampFormat.Length), out _, _timestampFormat, CultureInfo.InvariantCulture);
+            WriteTimestamp(sb.AppendSpan(_timestampFormat.Length), timestamp);
             return sb.ToString();
         }
         finally
@@ -88,7 +92,7 @@ public static class StringsFilesExtension
                     sb.Append('-');
             }
 
-            converted.TryFormat(sb.AppendSpan(_timestampFormat.Length), out _, _timestampFormat, CultureInfo.InvariantCulture);
+            WriteTimestamp(sb.AppendSpan(_timestampFormat.Length), converted);
 
             sb.Append('-');
             sb.Append(Guid.NewGuid());
@@ -109,8 +113,22 @@ public static class StringsFilesExtension
         }
     }
 
+    private static void WriteTimestamp(Span<char> destination, System.DateTime timestamp)
+    {
+        // The sortable format writes yyyy-MM-ddTHH:mm:ss. Shift the time one place to make room for "--".
+        timestamp.TryFormat(destination, out _, "s", CultureInfo.InvariantCulture);
+        destination.Slice(11, 8).CopyTo(destination[12..]);
+        destination[10] = destination[11] = destination[14] = destination[17] = '-';
+    }
+
     private static void AppendSafeFileNameText(scoped ReadOnlySpan<char> value, ref PooledStringBuilder builder)
     {
+        if (!value.ContainsAnyExcept(_safeAscii))
+        {
+            builder.Append(value);
+            return;
+        }
+
         var segmentStart = 0;
 
         for (var i = 0; i < value.Length; i++)
