@@ -46,7 +46,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Extensions.DateTime" Version="11.0.1911" />
+        <PackageReference Include="Soenneker.Extensions.DateTime" Version="11.0.1917" />
         <PackageReference Include="Soenneker.Utils.TimeZones" Version="11.0.790" />
     </ItemGroup>
 </Project>
